@@ -430,3 +430,6 @@ FodyWeavers.xsd
 
 # Claude
 .claude
+
+# YMM4 plugin package output (build-ymme.ps1)
+dist/

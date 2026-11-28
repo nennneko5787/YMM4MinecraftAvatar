@@ -1,0 +1,82 @@
+name: Release
+
+# v* または x.y.z 形式のタグを push すると、.ymme をビルドして GitHub Release を作成します。
+# 手動実行 (workflow_dispatch) の場合はビルドのみ行い、Release は作成しません。
+on:
+  push:
+    tags:
+      - '*.*.*'
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download official YMM4 Lite (reference DLLs)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'YukkuriMovieMaker_v4_Lite.zip'
+          $dest    = Join-Path $env:RUNNER_TEMP 'ymm4-lite'
+          Write-Host 'Downloading official YMM4 Lite...'
+          Invoke-WebRequest -Uri 'https://files.manjubox.net/YukkuriMovieMaker_v4_Lite.zip' -OutFile $archive -TimeoutSec 600
+          if ((Get-Item -LiteralPath $archive).Length -lt 1MB) {
+            throw 'Official YMM4 Lite download is unexpectedly small.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $dest
+          $plugin = Get-ChildItem -LiteralPath $dest -Recurse -Filter 'YukkuriMovieMaker.Plugin.dll' -File | Select-Object -First 1
+          if (-not $plugin) {
+            throw 'YukkuriMovieMaker.Plugin.dll was not found in the archive.'
+          }
+          # 参照DLLがまとめて置かれているフォルダを YMM4Path として渡す
+          "YMM4_PATH=$($plugin.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "YMM4_PATH=$($plugin.DirectoryName)"
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $version = ''
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "version=$version"
+
+      - name: Build .ymme
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $buildArgs = @('-Ymm4Path', $env:YMM4_PATH)
+          if ($env:VERSION) {
+            $buildArgs += @('-Version', $env:VERSION)
+          }
+          ./build-ymme.ps1 @buildArgs
+
+      - name: Upload .ymme artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YMM4MinecraftAvatar-ymme
+          path: dist/*.ymme
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.ymme
+          generate_release_notes: true

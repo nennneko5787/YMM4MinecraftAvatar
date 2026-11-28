@@ -18,6 +18,7 @@ internal class MinecraftAvatarShapeSource : IShapeSource
 
     readonly IGraphicsDevicesAndContext devices;
     readonly MinecraftAvatarShapeParameter parameter;
+    readonly ID2D1SolidColorBrush transparentBrush;
 
     ID2D1CommandList? commandList;
     ID2D1Bitmap? faceBitmap;
@@ -38,6 +39,7 @@ internal class MinecraftAvatarShapeSource : IShapeSource
     {
         this.devices = devices;
         this.parameter = parameter;
+        transparentBrush = devices.DeviceContext.CreateSolidColorBrush(new Vortice.Mathematics.Color4(0f, 0f, 0f, 0f));
     }
 
     public void Update(TimelineItemSourceDescription desc)
@@ -297,6 +299,14 @@ internal class MinecraftAvatarShapeSource : IShapeSource
 
         if (bitmap is not null)
         {
+            // アバターは不透明な四角形で全体を埋めてしまうため、そのまま「ぼかし」を
+            // かけてもD2DのGaussianBlurが端でクランプされて効果が見えない。
+            // 周囲に透明な余白を設けてCommandListの境界を広げることで、
+            // ぼかしが透明部分へ滲むようになり効果が現れる。
+            var canvasSize = outputSize * (1.0 + BlurPaddingRatio * 2.0);
+            var canvasHalf = (float)(canvasSize / 2.0);
+            dc.FillRectangle(new Vortice.RawRectF(-canvasHalf, -canvasHalf, canvasHalf, canvasHalf), transparentBrush);
+
             var half = (float)(outputSize / 2.0);
             var scale = (float)(outputSize / bitmap.Size.Width);
             var previousTransform = dc.Transform;
@@ -320,12 +330,16 @@ internal class MinecraftAvatarShapeSource : IShapeSource
         loadingBitmap = null;
         errorBitmap?.Dispose();
         errorBitmap = null;
+        transparentBrush.Dispose();
         GC.SuppressFinalize(this);
     }
 
     sealed record FaceImage(byte[] Pixels, int Width, int Height);
 
     const int PlaceholderSize = 16;
+
+    // ぼかしが端で消えないよう、アバターの周囲に設ける透明な余白の割合(サイズ比)
+    const double BlurPaddingRatio = 0.25;
 
     // '.' = transparent, 'G' = gray, 'W' = white
     const string LOADING_ART =
