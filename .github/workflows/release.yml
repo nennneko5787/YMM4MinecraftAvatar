@@ -61,11 +61,8 @@ jobs:
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          $buildArgs = @('-Ymm4Path', $env:YMM4_PATH)
-          if ($env:VERSION) {
-            $buildArgs += @('-Version', $env:VERSION)
-          }
-          ./build-ymme.ps1 @buildArgs
+          # 空の VERSION の場合は build-ymme.ps1 が .csproj の <Version> を使用する
+          ./build-ymme.ps1 -Ymm4Path $env:YMM4_PATH -Version $env:VERSION
 
       - name: Upload .ymme artifact
         uses: actions/upload-artifact@v4
